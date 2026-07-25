@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>백워드 수업 설계 도우미</title>
+<!-- Tailwind CSS CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- Pretendard Font -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Pretendard Variable','Pretendard','sans-serif'] },
+      colors: {
+        mint: {50:'#ECFDF5',100:'#D1FAE5',200:'#A7F3D0',300:'#6EE7B7',400:'#34D399',500:'#10B981',600:'#059669',700:'#047857',800:'#065F46',900:'#064E3B'},
+      }
+    }
+  }
+}
+</script>
+<style>
+  html { font-family: 'Pretendard Variable', Pretendard, sans-serif; }
+  body { background:#F8FAFC; }
+  textarea { resize: vertical; }
+  .field { width:100%; border:1px solid #E2E8F0; border-radius:0.75rem; padding:0.65rem 0.9rem; font-size:0.9rem; background:#fff; transition:all .2s; }
+  .field:focus { outline:none; border-color:#10B981; box-shadow:0 0 0 3px rgba(16,185,129,.15); }
+  .hint { font-size:0.72rem; color:#64748B; background:#F1F5F9; border-radius:0.6rem; padding:0.4rem 0.7rem; margin:0.3rem 0 0.35rem; line-height:1.5; }
+  .hint b { color:#0F766E; }
+  .lift { transition:all .2s; }
+  .lift:hover { transform:translateY(-2px); }
+  .lift:active { transform:scale(.97); }
+  .step-page { display:none; }
+  .step-page.active { display:block; animation:fadeIn .35s ease; }
+  @keyframes fadeIn { from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);} }
+  @media (prefers-reduced-motion: reduce){ *{animation:none!important; transition:none!important;} }
+
+  /* ---------- 한 장짜리 표 스타일 (GRASPS / WHERETO / 루브릭 입력) ---------- */
+  .sheet { border:1px solid #CBD5E1; border-radius:1rem; overflow:hidden; background:#fff; }
+  .sheet-head { background:#D1FAE5; color:#065F46; font-weight:700; font-size:0.78rem; text-align:center; padding:0.55rem 0.5rem; }
+  .sheet-cell { padding:0.6rem 0.7rem; }
+  .sheet-label { background:#ECFDF5; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:0.6rem 0.4rem; gap:0.15rem; }
+  .b-t { border-top:1px solid #CBD5E1; }
+  .b-l { border-left:1px solid #CBD5E1; }
+  .sheet .field { border-radius:0.6rem; }
+  .sheet .hint { margin-top:0; }
+
+  /* ---------- 미리보기 문서 스타일 ---------- */
+  .doc table { width:100%; border-collapse:collapse; font-size:0.85rem; margin-bottom:16px; }
+  .doc th, .doc td { border:1px solid #CBD5E1; padding:7px 10px; vertical-align:top; line-height:1.6; }
+  .doc th { background:#D1FAE5; font-weight:700; text-align:center; }
+  .doc .pv-h { font-size:1.05rem; font-weight:800; margin:20px 0 10px; padding-left:10px; border-left:5px solid #10B981; }
+  .doc .pv-title { text-align:center; font-size:1.4rem; font-weight:800; margin:6px 0 2px; }
+  .doc .pv-sub { text-align:center; font-size:0.85rem; color:#475569; margin-bottom:16px; }
+  .doc td.center { text-align:center; }
+  .doc .prewrap { white-space:pre-wrap; }
+</style>
+</head>
+<body class="text-slate-800">
+
+<!-- ==================== Header ==================== -->
+<header class="bg-white shadow-sm sticky top-0 z-40">
+  <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-2xl bg-mint-500 flex items-center justify-center text-white font-extrabold shadow-md">UbD</div>
+      <div>
+        <h1 class="font-extrabold text-lg leading-tight">백워드 수업 설계 도우미</h1>
+        <p class="text-xs text-slate-500">목표 → 증거 → 경험, 거꾸로 설계하는 수업</p>
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-2 text-sm">
+      <button onclick="loadExample()" class="lift px-3 py-2 rounded-xl bg-mint-50 text-mint-700 font-semibold hover:bg-mint-100">✦ 예시 불러오기</button>
+      <button onclick="saveJSON()" class="lift px-3 py-2 rounded-xl bg-slate-100 text-slate-600 font-semibold hover:bg-slate-200">저장 (JSON)</button>
+      <label class="lift px-3 py-2 rounded-xl bg-slate-100 text-slate-600 font-semibold hover:bg-slate-200 cursor-pointer">
+        불러오기<input type="file" accept=".json" class="hidden" onchange="loadJSON(event)">
+      </label>
+    </div>
+  </div>
+</header>
+
+<!-- ==================== Stepper ==================== -->
+<nav class="max-w-5xl mx-auto px-4 mt-6">
+  <ol class="grid grid-cols-5 gap-1.5 md:gap-2" id="stepper"></ol>
+</nav>
+
+<!-- ==================== Main Content ==================== -->
+<main class="max-w-5xl mx-auto px-4 py-6 pb-32">
+
+  <!-- ========== STEP 1 : 바라는 결과 확인하기 ========== -->
+  <section class="step-page" data-step="1">
+    <div class="mb-5">
+      <span class="text-xs font-bold text-mint-600 tracking-wider">STEP 1 · 수업 목표 설정</span>
+      <h2 class="text-2xl font-extrabold mt-1">바라는 결과 확인하기</h2>
+      <p class="text-sm text-slate-500 mt-1">교육과정 성취기준을 바탕으로 수업 목표를 설정합니다. 최종 목표는 배움이 다른 학문과 삶으로 이어지는 <b class="text-mint-600">전이(Transfer)</b>입니다.</p>
+    </div>
+
+    <!-- 작성자 정보 -->
+    <div class="bg-white rounded-2xl shadow-sm p-6 mb-5">
+      <h3 class="font-bold text-lg mb-1">작성자 정보</h3>
+      <p class="text-xs text-slate-400 mb-4">설계안 표지에 표시됩니다.</p>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label class="text-xs font-semibold text-slate-500">학교명</label>
+          <div class="hint"><b>소속 학교</b> · 예) 율정중학교</div>
+          <input id="schoolName" class="field">
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500">이름</label>
+          <div class="hint"><b>작성 교사 이름</b> · 예) 홍길동</div>
+          <input id="teacherName" class="field">
+        </div>
+      </div>
+    </div>
+
+    <!-- 1-1 단원 선정 -->
+    <div class="bg-white rounded-2xl shadow-sm p-6 mb-5">
+      <h3 class="font-bold text-lg mb-1">1-1. 단원 선정하기</h3>
+      <p class="text-xs text-slate-400 mb-4">단원의 기본 정보와 교육과정 근거를 정리합니다.</p>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label class="text-xs font-semibold text-slate-500">단원명</label>
+          <div class="hint"><b>설계할 교과서 단원의 이름</b> · 예) 날씨와 기후변화, 지권의 변화</div>
+          <input id="unitName" class="field">
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="text-xs font-semibold text-slate-500">학년</label>
+            <div class="hint"><b>대상 학년</b> · 예) 중학교 3학년</div>
+            <input id="grade" class="field">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500">총 차시</label>
+            <div class="hint"><b>단원 전체 차시</b> · 예) 30차시</div>
+            <input id="totalHours" class="field">
+          </div>
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-xs font-semibold text-slate-500">학습 주제</label>
+          <div class="hint"><b>수업(프로젝트)의 주제나 이름</b> · 예) 깨시민 프로젝트 – 지구생생 기후변화 전문가 프로젝트</div>
+          <input id="topic" class="field">
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-xs font-semibold text-slate-500">핵심 아이디어</label>
+          <div class="hint"><b>단원을 관통하는 빅 아이디어로, 학생이 오래 기억하고 삶에 전이하길 바라는 핵심 이해</b> · 예) 지구의 기후시스템은 태양 복사와 지구 복사, 인간 활동 등의 영향을 받으며, 이들이 상호작용하여 나타난 기후변화는 우리 생활과 지속가능성에 영향을 미친다.</div>
+          <textarea id="bigIdea" rows="2" class="field"></textarea>
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-xs font-semibold text-slate-500">성취기준</label>
+          <div class="hint"><b>교육과정 성취기준 코드와 내용을 한 줄에 하나씩</b> · 예) [9과17-01] 지구 대기권을 4개 권역으로 구분하며, 온실효과와 지구온난화를 복사 평형의 관점으로 설명할 수 있다.</div>
+          <textarea id="standards" rows="3" class="field"></textarea>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500">핵심 역량</label>
+          <div class="hint"><b>단원에서 기르고자 하는 역량</b> · 예) 지식정보처리, 창의적 사고, 협력적 소통, 과학적 탐구</div>
+          <input id="competency" class="field">
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500">교수·학습 방법</label>
+          <div class="hint"><b>수업의 주요 방법과 도구</b> · 예) 디지털 탐구 도구, 에듀테크, AI를 활용한 프로젝트 수업</div>
+          <input id="method" class="field">
+        </div>
+      </div>
+    </div>
+
+    <!-- 1-2 학습 활동 자세히 보기 -->
+    <div class="bg-white rounded-2xl shadow-sm p-6 mb-5">
+      <h3 class="font-bold text-lg mb-1">1-2. 학습 활동 자세히 보기</h3>
+      <p class="text-xs text-slate-400 mb-4">2022 개정 교육과정의 3차원 범주와 탐구 질문을 설계합니다.</p>
+
+      <p class="text-sm font-bold text-mint-700 mb-2">📐 3차원 범주</p>
+      <div class="grid md:grid-cols-3 gap-4 mb-6">
+        <div>
+          <label class="text-xs font-semibold text-slate-500">지식·이해</label>
+          <div class="hint"><b>학생이 알고 이해해야 할 것</b> · 예) 온실효과와 지구온난화의 원인과 결과 이해하기</div>
+          <textarea id="dimKnow" rows="4" class="field"></textarea>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500">과정·기능</label>
+          <div class="hint"><b>학생이 할 수 있어야 할 것</b> · 예) 디지털 탐구 도구로 기후변화 데이터를 분석·시각화하기</div>
+          <textarea id="dimSkill" rows="4" class="field"></textarea>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500">가치·태도</label>
+          <div class="hint"><b>학생이 지녀야 할 태도</b> · 예) 기후변화에 관심 갖고 일상 속에서 실천하기</div>
+          <textarea id="dimValue" rows="4" class="field"></textarea>
+        </div>
+      </div>
+
+      <p class="text-sm font-bold text-mint-700 mb-2">❓ 탐구 질문</p>
+      <div class="grid md:grid-cols-3 gap-4">
+        <div>
+          <label class="text-xs font-semibold text-slate-500">사실적 질문</label>
+          <div class="hint"><b>사실과 현상을 확인하는 "무엇이" 질문</b> · 예) 과거와 현재 지구 환경은 어떤 상태인가?</div>
+          <textarea id="qFact" rows="3" class="field"></textarea>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500">개념적 질문</label>
+          <div class="hint"><b>개념과 원리를 연결하는 "왜, 어떻게" 질문</b> · 예) 기후변화는 어떻게 생태계에 영향을 미치는가?</div>
+          <textarea id="qConcept" rows="3" class="field"></textarea>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500">논쟁적 질문</label>
+          <div class="hint"><b>입장이 갈리는 토론 질문</b> · 예) 기후변화의 주범은 자연적 요인인가, 인간의 활동인가?</div>
+          <textarea id="qDebate" rows="3" class="field"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1-3 차시별 수업 계획 -->
+    <div class="bg-white rounded-2xl shadow-sm p-6">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="font-bold text-lg">1-3. 차시별 수업 계획</h3>
+        <button onclick="addLessonRow()" class="lift px-3 py-1.5 rounded-xl bg-mint-500 text-white text-sm font-bold shadow-sm hover:bg-mint-600">+ 차시 추가</button>
+      </div>
+      <div class="hint mb-3"><b>차시별 활동과 활용할 AI·디지털 도구를 계획합니다.</b> 융복합(교과 간 통합) 수업이라면 활동 앞에 과목명을 함께 적어 주세요. · 예) [과학] 마이크로비트로 환경 측정하기 – 크롬북, 구글스프레드시트</div>
+      <div class="hidden md:grid grid-cols-[80px_2fr_1.2fr_28px] gap-2 mb-1 text-center text-[11px] font-bold text-mint-700">
+        <div class="bg-mint-50 rounded-lg py-1.5">차시</div>
+        <div class="bg-mint-50 rounded-lg py-1.5">활동</div>
+        <div class="bg-mint-50 rounded-lg py-1.5">AI·디지털 도구</div><div></div>
+      </div>
+      <div id="lessonRows" class="space-y-3"></div>
+      <div id="lessonEmpty" class="text-center py-10 text-slate-400 text-sm">
+        <div class="text-3xl mb-2">🗓️</div>아직 차시 계획이 없어요. <b>+ 차시 추가</b> 버튼으로 첫 차시를 만들어 보세요!
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== STEP 2 : 수용 가능한 증거 결정하기 ========== -->
+  <section class="step-page" data-step="2">
+    <div class="mb-5">
+      <span class="text-xs font-bold text-mint-600 tracking-wider">STEP 2 · 평가 설계</span>
+      <h2 class="text-2xl font-extrabold mt-1">수용 가능한 증거 결정하기</h2>
+      <p class="text-sm text-slate-500 mt-1">목표 성취를 확인할 수 있는 <b class="text-mint-600">증거</b>를 먼저 정합니다. 관찰·퀴즈·형성평가 등 다양한 방법을 활용하고, 평가 준거와 루브릭을 설계합니다.</p>
+    </div>
+
+    <!-- 2-1 과정중심평가 -->
+    <div class="bg-white rounded-2xl shadow-sm p-6 mb-5">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="font-bold text-lg">2-1. 과정중심평가</h3>
+        <button onclick="addProcRow()" class="lift px-3 py-1.5 rounded-xl bg-mint-500 text-white text-sm font-bold shadow-sm hover:bg-mint-600">+ 행 추가</button>
+      </div>
+      <div class="hint mb-3"><b>학습 과정에서 무엇을(평가 내용), 어떤 방법으로(평가 방법) 평가할지 정리합니다.</b> · 예) 기후변화 관련 산출물 제작 → 시연, 관찰 평가, 자기 평가, 동료 평가</div>
+      <div class="hidden md:grid grid-cols-[1.4fr_1fr_28px] gap-2 mb-1 text-center text-[11px] font-bold text-mint-700">
+        <div class="bg-mint-50 rounded-lg py-1.5">평가 내용</div>
+        <div class="bg-mint-50 rounded-lg py-1.5">평가 방법</div><div></div>
+      </div>
+      <div id="procRows" class="space-y-3"></div>
+      <div id="procEmpty" class="text-center py-10 text-slate-400 text-sm">
+        <div class="text-3xl mb-2">📝</div>아직 등록된 평가가 없어요. <b>+ 행 추가</b>로 과정중심평가를 계획해 보세요!
+      </div>
+    </div>
+
+    <!-- 2-2 수행과제 / 다른 증거 -->
+    <div class="bg-white rounded-2xl shadow-sm p-6 mb-5">
+      <div class="flex items-center justify-between mb-1">
+        <h3 class="font-bold text-lg">2-2. 수행과제 · 다른 증거</h3>
+        <button onclick="addEvidenceRow()" class="lift px-3 py-1.5 rounded-xl bg-mint-500 text-white text-sm font-bold shadow-sm hover:bg-mint-600">+ 행 추가</button>
+      </div>
+      <div class="hint mb-3"><b>왼쪽에는 수행과제(Performance Task), 오른쪽에는 이를 뒷받침할 다른 증거(Other Evidence)를 짝지어 적습니다.</b> · 예) 기후변화 데이터를 시각화하고 분석 결과를 제시함 ↔ 구글스프레드시트 데이터 및 그래프 작성 결과</div>
+      <div class="hidden md:grid grid-cols-[1fr_1fr_28px] gap-2 mb-1 text-center text-[11px] font-bold text-mint-700">
+        <div class="bg-mint-50 rounded-lg py-1.5">수행과제 (Performance Task)</div>
+        <div class="bg-mint-50 rounded-lg py-1.5">다른 증거 (Other Evidence)</div><div></div>
+      </div>
+      <div id="evidenceRows" class="space-y-3"></div>
+      <div id="evidenceEmpty" class="text-center py-10 text-slate-400 text-sm">
+        <div class="text-3xl mb-2">🧾</div>아직 등록된 증거가 없어요. <b>+ 행 추가</b>로 수행과제와 증거를 짝지어 보세요!
+      </div>
+    </div>
+
+    <!-- 2-3 GRASPS (한 장짜리 표) -->
+    <div class="bg-white rounded-2xl shadow-sm p-6">
+      <h3 class="font-bold text-lg mb-1">2-3. GRASPS 과제 설계</h3>
+      <p class="text-xs text-slate-400 mb-4">핵심 질문: <b class="text-slate-600">학생의 이해를 가장 잘 보여줄 수 있는 수행과제는 무엇인가?</b></p>
+      <div class="overflow-x-auto">
+        <div class="sheet min-w-[560px]">
+          <div class="grid grid-cols-[130px_1fr]">
+            <div class="sheet-head">구분</div>
+            <div class="sheet-head b-l">내용</div>
+          </div>
+          <div class="grid grid-cols-[130px_1fr] b-t">
+            <div class="sheet-label">
+              <span class="text-xs font-extrabold text-mint-700">수행과제명</span>
+            </div>
+            <div class="sheet-cell b-l">
+              <div class="hint mb-1.5"><b>GRASPS로 설계할 대표 수행과제의 이름</b> · 예) 깨시민 프로젝트 – 지구생생 기후변화 전문가 프로젝트</div>
+              <input id="graspsTitle" class="field">
+            </div>
+          </div>
+          <div id="graspsBox"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== STEP 3 : 학습 경험 계획하기 ========== -->
+  <section class="step-page" data-step="3">
+    <div class="mb-5">
+      <span class="text-xs font-bold text-mint-600 tracking-wider">STEP 3 · 수업 설계</span>
+      <h2 class="text-2xl font-extrabold mt-1">학습 경험 계획하기</h2>
+      <p class="text-sm text-slate-500 mt-1">학생이 목표를 성취하도록 학습 경험과 탐구 과정을 계획합니다. <b class="text-mint-600">목표(1단계)·평가(2단계)와의 일관성</b>을 유지하세요.</p>
+    </div>
+
+    <!-- 3-1 WHERETO (한 장짜리 표) -->
+    <div class="bg-white rounded-2xl shadow-sm p-6">
+      <h3 class="font-bold text-lg mb-1">3-1. WHERETO</h3>
+      <p class="text-xs text-slate-400 mb-4">핵심 질문: <b class="text-slate-600">학생이 목표를 달성하고 수행과제를 성공적으로 해결하도록 어떤 학습 경험과 수업을 제공할 것인가?</b></p>
+      <div class="overflow-x-auto">
+        <div class="sheet min-w-[720px]">
+          <div class="grid grid-cols-[150px_1fr_1fr]">
+            <div class="sheet-head">요소 · 의미</div>
+            <div class="sheet-head b-l">내용</div>
+            <div class="sheet-head b-l">AI·디지털 도구</div>
+          </div>
+          <div id="wheretoBox"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== STEP 4 : 채점기준표 ========== -->
+  <section class="step-page" data-step="4">
+    <div class="mb-5">
+      <span class="text-xs font-bold text-mint-600 tracking-wider">STEP 4 · 루브릭</span>
+      <h2 class="text-2xl font-extrabold mt-1">채점기준표 (분석적 루브릭)</h2>
+      <p class="text-sm text-slate-500 mt-1">3차원 범주(지식·이해 / 과정·기능 / 가치·태도)별로 <b class="text-mint-600">잘함 · 보통 · 노력 요함</b> 수준의 성취 서술문을 작성합니다.</p>
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm p-6">
+      <div class="hint mb-3"><b>관찰 가능한 행동 중심으로, 수준 간 차이가 분명하게 "~하였다" 형태로 서술합니다.</b> · 예) (잘함) 디지털 탐구 도구로 데이터를 시각화하고 예측 프로그램을 제작하였다 → (보통) 데이터를 분석하고 프로그램을 제작하였다 → (노력 요함) 도구를 이용하여 탐구하였다</div>
+      <div class="overflow-x-auto">
+        <div class="sheet min-w-[680px]">
+          <div class="grid grid-cols-[100px_1fr_1fr_1fr]">
+            <div class="sheet-head">구분</div>
+            <div class="sheet-head b-l">잘함</div>
+            <div class="sheet-head b-l">보통</div>
+            <div class="sheet-head b-l">노력 요함</div>
+          </div>
+          <div id="rubricBox"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== STEP 5 : 설계안 완성 ========== -->
+  <section class="step-page" data-step="5">
+    <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <span class="text-xs font-bold text-mint-600 tracking-wider">STEP 5 · 완성</span>
+        <h2 class="text-2xl font-extrabold mt-1">설계안 미리보기</h2>
+        <p class="text-sm text-slate-500 mt-1">완성된 백워드 설계안을 확인하고 인쇄하거나 PDF로 저장하세요.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="printDoc()" class="lift px-5 py-3 rounded-2xl bg-mint-500 text-white font-bold shadow-md hover:bg-mint-600">🖨️ 인쇄 / PDF 저장</button>
+        <button onclick="downloadDoc()" class="lift px-5 py-3 rounded-2xl bg-white text-mint-700 font-bold shadow-md hover:bg-mint-50">📄 HTML 문서로 저장</button>
+      </div>
+    </div>
+    <div class="hint mb-4"><b>PDF로 저장하려면</b> 🖨️ 버튼 → 인쇄 창에서 대상(프린터)을 <b>"PDF로 저장"</b>으로 선택하세요. 배경 민트색이 안 보이면 "설정 더보기 → 배경 그래픽"을 켜 주세요. <b>인쇄 창이 열리지 않는 환경</b>(앱 내 미리보기 등)에서는 📄 버튼으로 문서를 저장한 뒤, 그 파일을 브라우저에서 열어 Ctrl+P로 인쇄하면 됩니다. 문서 마지막에는 <b>설계 인사이트</b>(완성도·강점·보완 제안)가 함께 담겨요.</div>
+    <div id="insightChips" class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4"></div>
+    <div id="previewBox" class="doc bg-white rounded-2xl shadow-sm p-6 overflow-x-auto"></div>
+  </section>
+</main>
+
+<!-- ==================== Bottom Navigation ==================== -->
+<div class="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur shadow-[0_-4px_16px_rgba(0,0,0,0.06)] z-40">
+  <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
+    <button id="prevBtn" onclick="go(-1)" class="lift px-5 py-2.5 rounded-2xl bg-slate-100 text-slate-600 font-bold disabled:opacity-30">← 이전</button>
+    <div class="text-xs text-slate-400 font-semibold" id="stepLabel"></div>
+    <button id="nextBtn" onclick="go(1)" class="lift px-5 py-2.5 rounded-2xl bg-mint-500 text-white font-bold shadow-md hover:bg-mint-600">다음 →</button>
+  </div>
+</div>
+
+<!-- ==================== Script ==================== -->
+<script>
+/* ---------------- 상수 정의 ---------------- */
+const GRASPS = [
+  {k:'G', name:'Goal', mean:'목표', hint:'<b>이 과제를 통해 학생이 도달해야 할 목표</b> · 예) [과학·수학] 기후변화 원인과 결과 과학적으로 측정하고 분석하기 (교과별로 나누어 적어도 좋아요)'},
+  {k:'R', name:'Role', mean:'역할', hint:'<b>학생이 맡는 실제적인 역할</b> · 예) 기후변화 전문가 모임(빅데이터 분석가, 과학자, 공학자, 국제 운동가, 예술가, 시민 등)'},
+  {k:'A', name:'Audience', mean:'대상(청중)', hint:'<b>결과물을 보게 될 청중</b> · 예) 환경의 날 국제 컨퍼런스 참가자'},
+  {k:'S', name:'Situation', mean:'상황', hint:'<b>과제가 이루어지는 실제적인 맥락</b> · 예) 환경의 날 국제 컨퍼런스에서 기후변화 관련 내용을 발표하는 상황'},
+  {k:'P', name:'Performance/Product', mean:'수행 또는 산출물', hint:'<b>학생이 만들어 낼 수행·산출물</b> · 예) 실험결과, 인공지능 프로그램, 알림판, 의복, 연설문, 로고송, 슬로건'},
+  {k:'S2', name:'Standards for Success', mean:'성공 기준(평가기준)', hint:'<b>성공적인 수행의 판단 기준을 "~하였는가?" 형태로</b> · 예) 기후변화 관련 과학적으로 측정·분석하고 결과를 시각화하여 표현하였는가?'},
+];
+
+const WHERETO = [
+  {k:'W', name:'Where & Why', mean:'학습 목표와 방향을 분명히 안내하기', hint:'<b>내용</b> 예) 프로젝트 목표 이해, 평가기준 공유 · <b>도구</b> 예) 구글 클래스룸, 패들렛, Canva'},
+  {k:'H', name:'Hook', mean:'학생의 흥미를 끌기', hint:'<b>내용</b> 예) 기후변화 사례 제시, 탐구 질문 생성 · <b>도구</b> 예) Mentimeter, 구글 설문지, YouTube'},
+  {k:'E1', name:'Equip & Experience', mean:'경험 제공 및 탐구 활동', hint:'<b>내용</b> 예) 데이터 수집·분석, AI 활용, 융합 프로젝트 수행 · <b>도구</b> 예) 스프레드시트, CODAP, Orange3, 마이크로비트'},
+  {k:'R', name:'Rethink & Revise', mean:'다시 생각하고 수정하기', hint:'<b>내용</b> 예) 결과 공유, 피드백, 수정·보완 · <b>도구</b> 예) 구글 슬라이드, Padlet, Google Docs'},
+  {k:'E2', name:'Evaluate', mean:'학습 결과를 평가하고 성찰하기', hint:'<b>내용</b> 예) 자기성찰, 동료평가, 실천 점검 · <b>도구</b> 예) 구글 설문지, 패들렛'},
+  {k:'T', name:'Tailor', mean:'학습자 특성에 맞게 차별화하기', hint:'<b>내용</b> 예) 역할 기반 협력, 학생 선택 활동 · <b>도구</b> 예) NotebookLM, Canva AI, 브루(Vrew)'},
+  {k:'O', name:'Organize', mean:'효과적인 순서로 조직하기', hint:'<b>내용</b> 예) 탐구 → 분석 → 해결 → 실천 → 공유 · <b>도구</b> 예) 구글 클래스룸, 구글 드라이브, Google Sites'},
+];
+
+const RUBRIC_ROWS = [
+  {k:'know', name:'지식·이해'},
+  {k:'skill', name:'과정·기능'},
+  {k:'value', name:'가치·태도'},
+];
+
+const STEPS = [
+  {n:1, t:'바라는 결과', s:'수업 목표 설정'},
+  {n:2, t:'증거 결정', s:'평가 설계'},
+  {n:3, t:'학습 경험', s:'수업 설계'},
+  {n:4, t:'루브릭', s:'채점기준표'},
+  {n:5, t:'설계안 완성', s:'미리보기·인쇄'},
+];
+
+let current = 1;
+
+/* ---------------- 초기 렌더링 ---------------- */
+function renderStepper(){
+  document.getElementById('stepper').innerHTML = STEPS.map(st=>`
+    <li onclick="show(${st.n})" class="lift cursor-pointer rounded-2xl p-2 md:p-3 text-center transition-all
+        ${st.n===current?'bg-mint-500 text-white shadow-md':'bg-white text-slate-500 shadow-sm hover:bg-mint-50'}">
+      <div class="text-[10px] font-bold ${st.n===current?'text-mint-100':'text-mint-500'}">STEP ${st.n}</div>
+      <div class="text-[11px] md:text-sm font-bold leading-tight mt-0.5">${st.t}</div>
+      <div class="hidden md:block text-[10px] mt-0.5 ${st.n===current?'text-mint-100':'text-slate-400'}">${st.s}</div>
+    </li>`).join('');
+}
+
+function renderGrasps(){
+  document.getElementById('graspsBox').innerHTML = GRASPS.map(g=>`
+    <div class="grid grid-cols-[130px_1fr] b-t">
+      <div class="sheet-label">
+        <span class="w-8 h-8 rounded-xl bg-mint-500 text-white font-extrabold flex items-center justify-center">${g.k.replace('2','')}</span>
+        <span class="text-[11px] font-bold text-slate-600 leading-tight">${g.name}</span>
+        <span class="text-[10px] text-slate-400 leading-tight">${g.mean}</span>
+      </div>
+      <div class="sheet-cell b-l">
+        <div class="hint mb-1.5">${g.hint}</div>
+        <textarea id="grasps_${g.k}" rows="2" class="field"></textarea>
+      </div>
+    </div>`).join('');
+}
+
+function renderWhereto(){
+  document.getElementById('wheretoBox').innerHTML = WHERETO.map(w=>`
+    <div class="grid grid-cols-[150px_1fr] b-t">
+      <div class="sheet-label">
+        <span class="w-8 h-8 rounded-xl bg-rose-400 text-white font-extrabold flex items-center justify-center">${w.k.replace(/\d/,'')}</span>
+        <span class="text-[11px] font-bold text-slate-600 leading-tight">${w.name}</span>
+        <span class="text-[10px] text-slate-400 leading-tight px-1">${w.mean}</span>
+      </div>
+      <div class="b-l">
+        <div class="sheet-cell pb-0"><div class="hint">${w.hint}</div></div>
+        <div class="grid grid-cols-2">
+          <div class="sheet-cell pt-2"><textarea id="wh_${w.k}_c" rows="3" class="field" placeholder="내용"></textarea></div>
+          <div class="sheet-cell pt-2"><textarea id="wh_${w.k}_t" rows="3" class="field" placeholder="AI·디지털 도구"></textarea></div>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function renderRubric(){
+  document.getElementById('rubricBox').innerHTML = RUBRIC_ROWS.map(r=>`
+    <div class="grid grid-cols-[100px_1fr_1fr_1fr] b-t">
+      <div class="sheet-label"><span class="text-xs font-extrabold text-slate-600">${r.name}</span></div>
+      <div class="sheet-cell b-l"><textarea id="rub_${r.k}_h" rows="6" class="field text-xs"></textarea></div>
+      <div class="sheet-cell b-l"><textarea id="rub_${r.k}_m" rows="6" class="field text-xs"></textarea></div>
+      <div class="sheet-cell b-l"><textarea id="rub_${r.k}_l" rows="6" class="field text-xs"></textarea></div>
+    </div>`).join('');
+}
+
+/* ---------------- 동적 행 ---------------- */
+function addLessonRow(no='', act='', tool=''){
+  const wrap = document.getElementById('lessonRows');
+  const div = document.createElement('div');
+  div.className = 'lesson-row rounded-2xl bg-slate-50 p-3 grid grid-cols-[64px_1fr_auto] md:grid-cols-[80px_2fr_1.2fr_28px] gap-2 items-start';
+  div.innerHTML = `
+    <input class="field l-no text-center" placeholder="차시" value="${esc(no)}">
+    <textarea class="field l-act" rows="1" placeholder="활동 내용">${esc(act)}</textarea>
+    <textarea class="field l-tool col-span-2 md:col-span-1" rows="1" placeholder="AI·디지털 도구">${esc(tool)}</textarea>
+    <button onclick="delRow(this,'lessonEmpty','lessonRows')" class="lift text-slate-300 hover:text-rose-500 font-bold px-1 pt-2">✕</button>`;
+  wrap.appendChild(div);
+  toggleEmpty('lessonEmpty','lessonRows');
+}
+
+function addProcRow(content='', method=''){
+  const wrap = document.getElementById('procRows');
+  const div = document.createElement('div');
+  div.className = 'proc-row rounded-2xl bg-slate-50 p-3 grid md:grid-cols-[1.4fr_1fr_28px] gap-2 items-start';
+  div.innerHTML = `
+    <textarea class="field p-content" rows="2" placeholder="평가 내용">${esc(content)}</textarea>
+    <textarea class="field p-method" rows="2" placeholder="평가 방법">${esc(method)}</textarea>
+    <button onclick="delRow(this,'procEmpty','procRows')" class="lift text-slate-300 hover:text-rose-500 font-bold px-1 pt-2">✕</button>`;
+  wrap.appendChild(div);
+  toggleEmpty('procEmpty','procRows');
+}
+
+function addEvidenceRow(task='', other=''){
+  const wrap = document.getElementById('evidenceRows');
+  const div = document.createElement('div');
+  div.className = 'evidence-row rounded-2xl bg-slate-50 p-3 grid md:grid-cols-[1fr_1fr_28px] gap-2 items-start';
+  div.innerHTML = `
+    <textarea class="field e-task" rows="2" placeholder="수행과제">${esc(task)}</textarea>
+    <textarea class="field e-other" rows="2" placeholder="다른 증거">${esc(other)}</textarea>
+    <button onclick="delRow(this,'evidenceEmpty','evidenceRows')" class="lift text-slate-300 hover:text-rose-500 font-bold px-1 pt-2">✕</button>`;
+  wrap.appendChild(div);
+  toggleEmpty('evidenceEmpty','evidenceRows');
+}
+
+function delRow(btn, emptyId, rowsId){
+  btn.closest('div.rounded-2xl').remove();
+  toggleEmpty(emptyId, rowsId);
+}
+function toggleEmpty(emptyId, rowsId){
+  document.getElementById(emptyId).style.display =
+    document.getElementById(rowsId).children.length ? 'none' : 'block';
+}
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+/* ---------------- 데이터 수집 / 주입 ---------------- */
+const SIMPLE_IDS = ['schoolName','teacherName','unitName','grade','totalHours','topic','bigIdea','standards','competency','method',
+  'dimKnow','dimSkill','dimValue','qFact','qConcept','qDebate','graspsTitle'];
+
+function collect(){
+  const d = {};
+  SIMPLE_IDS.forEach(id => d[id] = document.getElementById(id).value);
+  d.lessons = [...document.querySelectorAll('.lesson-row')].map(r=>({
+    no:r.querySelector('.l-no').value, act:r.querySelector('.l-act').value, tool:r.querySelector('.l-tool').value
+  }));
+  d.procEval = [...document.querySelectorAll('.proc-row')].map(r=>({
+    content:r.querySelector('.p-content').value, method:r.querySelector('.p-method').value
+  }));
+  d.evidence = [...document.querySelectorAll('.evidence-row')].map(r=>({
+    task:r.querySelector('.e-task').value, other:r.querySelector('.e-other').value
+  }));
+  d.grasps = {}; GRASPS.forEach(g => d.grasps[g.k] = document.getElementById('grasps_'+g.k).value);
+  d.whereto = {}; WHERETO.forEach(w => d.whereto[w.k] = {
+    c:document.getElementById('wh_'+w.k+'_c').value, t:document.getElementById('wh_'+w.k+'_t').value
+  });
+  d.rubric = {}; RUBRIC_ROWS.forEach(r => d.rubric[r.k] = {
+    h:document.getElementById('rub_'+r.k+'_h').value,
+    m:document.getElementById('rub_'+r.k+'_m').value,
+    l:document.getElementById('rub_'+r.k+'_l').value,
+  });
+  return d;
+}
+
+function inject(d){
+  SIMPLE_IDS.forEach(id => document.getElementById(id).value = d[id] ?? '');
+  document.getElementById('lessonRows').innerHTML = '';
+  (d.lessons??[]).forEach(l => addLessonRow(l.no,l.act,l.tool));
+  toggleEmpty('lessonEmpty','lessonRows');
+  document.getElementById('procRows').innerHTML = '';
+  (d.procEval??[]).forEach(p => addProcRow(p.content,p.method));
+  toggleEmpty('procEmpty','procRows');
+  document.getElementById('evidenceRows').innerHTML = '';
+  (d.evidence??[]).forEach(e => addEvidenceRow(e.task,e.other));
+  toggleEmpty('evidenceEmpty','evidenceRows');
+  GRASPS.forEach(g => document.getElementById('grasps_'+g.k).value = d.grasps?.[g.k] ?? '');
+  WHERETO.forEach(w => {
+    document.getElementById('wh_'+w.k+'_c').value = d.whereto?.[w.k]?.c ?? '';
+    document.getElementById('wh_'+w.k+'_t').value = d.whereto?.[w.k]?.t ?? '';
+  });
+  RUBRIC_ROWS.forEach(r => {
+    document.getElementById('rub_'+r.k+'_h').value = d.rubric?.[r.k]?.h ?? '';
+    document.getElementById('rub_'+r.k+'_m').value = d.rubric?.[r.k]?.m ?? '';
+    document.getElementById('rub_'+r.k+'_l').value = d.rubric?.[r.k]?.l ?? '';
+  });
+}
+
+/* ---------------- JSON 저장 / 불러오기 ---------------- */
+function saveJSON(){
+  const d = collect();
+  const name = (d.unitName || '백워드설계').replace(/[\\/:*?"<>|]/g,'_');
+  const blob = new Blob([JSON.stringify(d,null,2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${name}_백워드설계.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+function loadJSON(ev){
+  const f = ev.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => { try{ inject(JSON.parse(r.result)); show(1);}catch(e){ alert('JSON 파일을 읽을 수 없어요. 파일을 확인해 주세요.'); } };
+  r.readAsText(f); ev.target.value='';
+}
+
+/* ---------------- 예시 데이터 (기후변화 프로젝트) ---------------- */
+function loadExample(){
+  inject({
+    schoolName:'율정중학교',
+    teacherName:'홍길동',
+    unitName:'날씨와 기후변화',
+    grade:'중학교 3학년', totalHours:'30차시',
+    topic:'깨시민 프로젝트 – 지구생생 기후변화 전문가 프로젝트 (*깨어있는 세계시민 되기 프로젝트)',
+    bigIdea:'지구의 기후시스템은 태양 복사와 지구 복사, 인간 활동 등의 영향을 받으며, 이러한 요인들이 복합적으로 상호작용하여 나타난 기상 현상과 기후변화는 우리 생활과 지속가능성에 영향을 미친다.',
+    standards:'[9과17-01] 지구 대기권을 4개 권역으로 구분하며, 온실효과와 지구온난화를 복사 평형의 관점으로 설명할 수 있다.\n* 탐구활동 - 기후변화 관련 자료 검색 및 분석하기',
+    competency:'지식정보처리, 창의적 사고, 심미적 감성, 협력적 소통, 과학적 탐구, 문제해결 능력',
+    method:'디지털 탐구 도구, 에듀테크, 인공지능을 활용한 프로젝트 수업',
+    dimKnow:'온실효과와 지구온난화의 원인과 결과 이해하기\n온실효과와 지구온난화를 복사 평형의 관점으로 설명하기',
+    dimSkill:'디지털 탐구 도구를 이용하여 기후변화 과학적으로 탐구하기\n에듀테크 및 인공지능 도구를 활용하여 기후변화 데이터 분석 및 시각화하기\n애플리케이션 및 인공지능을 활용하여 기후변화 관련 창작하기',
+    dimValue:'기후변화로 인한 지구의 환경 변화에 관심 갖기\n기후변화를 늦추기 위해 일상생활 속 실천하기',
+    qFact:'기후변화가 발생하는 원인과 결과를 과학적으로 설명할 수 있나요?\n과거와 현재 지구 환경은 어떤 상태인가?',
+    qConcept:'기후변화는 어떻게 지구의 생태계에 영향을 미치게 되나요?\n프로젝트 활동을 하면서 기후 위기에 대한 인식이 어떻게 변했나요?',
+    qDebate:'기후변화의 주범은 자연적 요인인가요, 인간의 활동인가요?\n기후변화를 해결하기 위해 개인들이 갖추어야 할 가장 중요한 행동은 무엇인가요?',
+    lessons:[
+      {no:'4', act:'[과학] 기후변화 빅데이터 수집·분석, 마이크로비트로 환경 측정(이산화 탄소 농도 줄이기), 웹프로그램으로 복사평형 이해', tool:'크롬북, 마이크로비트, 구글스프레드시트'},
+      {no:'2', act:'[수학] 기후변화 데이터 통계 분석 및 시각화', tool:'파이썬, Orange3'},
+      {no:'2', act:'[정보] 기후변화 데이터 활용 기후변화 예측 인공지능 프로그램 제작하기', tool:'엔트리'},
+      {no:'3', act:'[기술] 기후변화의 심각성을 알려주는 알림판 제작하기', tool:'레고스파이크'},
+      {no:'2', act:'[가정] 기후변화 맞춤형 의복 제작하기', tool:'태블릿PC'},
+      {no:'2', act:'[사회] 기후변화로 발생한 지역·국가·세계의 문제점 알아보기, 해결방안 모색하기', tool:'캔바'},
+      {no:'3', act:'[국어] 기후변화 관련 도서 읽기, 독후 활동(발제·토론·글쓰기)', tool:'패들렛'},
+      {no:'2', act:'[도덕] 기후변화 슬로건 제작, 실천 방안 정리하기', tool:'캔바'},
+      {no:'2', act:'[영어] 기후변화 UN연설문 작성하기', tool:'생성형AI 뤼튼'},
+      {no:'3', act:'[음악] 기후변화 관련 로고송 제작', tool:'송메이커, 루프스테이션'},
+      {no:'2', act:'[미술] 기후변화가 일어난 지구 상상하기 네컷 만화', tool:'생성형AI, Adobe Firefly'},
+      {no:'3', act:'[창체-동아리] 하천 생태계 수질 분석', tool:'MBL'},
+      {no:'상시', act:'[창체-자율] 잔반 줄이기 프로젝트 / [심화·보충] 하이러닝 과학 문제 풀기', tool:'애플리케이션, AI코스웨어 하이러닝'},
+    ],
+    procEval:[
+      {content:'기후변화 관련 산출물 제작\n(마이크로비트 과학 실험, 인공지능 프로그램 제작, 알림판 및 의복 제작)', method:'시연, 관찰 평가, 자기 평가, 동료 평가'},
+      {content:'기후변화의 원인과 결과 등 과학적 분석을 통한\n기후변화 늦추기 위한 설득하는 글쓰기', method:'논술형 평가'},
+      {content:'기후변화 원인, 결과, 실천방안 표현하기\n(생성형AI 이미지, 로고송, 슬로건)', method:'동료 평가'},
+    ],
+    evidence:[
+      {task:'깨시민 프로젝트 : 지구생생 기후변화 전문가 프로젝트 수행', other:'기후변화 관련 빅데이터 탐색 및 분석 활동'},
+      {task:'마이크로비트와 센서를 활용하여 기후변화 관련 탐구를 설계하고 데이터를 수집·분석함', other:'실험 과정 관찰 및 교사 관찰 기록'},
+      {task:'기후변화 데이터를 시각화하고 분석 결과를 제시함', other:'구글스프레드시트 데이터 및 그래프 작성 결과'},
+      {task:'인공지능을 활용하여 기후변화 예측 프로그램 제작', other:'포트폴리오(실험 과정, 사진, 동영상, 보고서)'},
+      {task:'기후변화 관련 발명품(알림판, 의복 등) 제작', other:'논술형 평가(기후변화 해결을 위한 설득 글쓰기)'},
+      {task:'개인·사회·국제적 차원의 기후변화 해결방안을 제안함', other:'동료평가(발표 내용, 데이터 시각화, 발명품, 해결방안 등)'},
+      {task:'환경의 날 국제 컨퍼런스에서 기후변화 전문가로 발표함', other:'자기평가 및 학습 성찰'},
+      {task:'생성형 AI를 활용하여 이미지, 슬로건, 로고송 등을 제작하여 기후변화 실천을 홍보함', other:'모둠 협력 과정 및 의사소통 관찰'},
+      {task:'UN 연설문을 작성하고 발표함', other:'기후변화 실천 활동 참여 및 기록'},
+    ],
+    graspsTitle:'깨시민 프로젝트 – 지구생생 기후변화 전문가 프로젝트',
+    grasps:{
+      G:'[과학·수학] 기후변화 원인과 결과 과학적으로 측정하고 분석하기\n[과학·정보] 분석한 결과를 토대로 인공지능을 활용하여 기후변화 예측하기\n[과학·기술가정] 기후변화 관련 발명품 제작하기\n[사회] 개인적·사회적·국제적 해결방안 모색하기\n[국어] 기후변화 늦추기의 필요성을 알리는(설득하는) 글쓰기\n[영어] 국어 시간에 쓴 글을 영어로 변환하여 UN연설문 작성하기\n[미술·음악] 기후변화의 과정·결과·실천방안 예술적으로 표현하기\n[창체] 기후변화를 늦추기 위한 일상 속 실천하기',
+      R:'기후변화 전문가 모임\n(빅데이터 분석가, 과학자, 공학자, 국제 운동가, 예술가, 시민 등)',
+      A:'환경의 날 국제 컨퍼런스 참가자',
+      S:'환경의 날 국제 컨퍼런스에서 기후변화에 관련된 내용을 발표함',
+      P:'실험결과, 인공지능프로그램, 알림판, 의복, 해결방안, 연설문, 생성형AI이미지, 로고송, 슬로건',
+      S2:'기후변화 관련 과학적으로 측정·분석하고 결과를 시각화하여 표현하였는가?\n과거 기후변화 데이터와 인공지능을 이용하여 기후변화 예측 프로그램을 제작하였는가?\n피지컬컴퓨팅 도구로 알림판과 의복을 제작하였는가?\n해결 방안을 개인적·사회적·국제적 차원으로 모색하여 정리하였는가?\n기후변화 늦추기의 필요성과 실천을 설득하는 글을 작성하였는가?\n핵심이 잘 드러나게 UN연설문을 작성하였는가?\n생성형AI로 과정·결과·실천방안을 시각화하였는가?\n로고송을 제작하였는가? 일상 속 실천방안을 실천하고 있는가?',
+    },
+    whereto:{
+      W:{c:'프로젝트 목표 이해, 기후위기 인식, 평가기준 공유', t:'구글 클래스룸 - 학습 목표·평가기준 공유\n패들렛 - 프로젝트 안내 및 자료 공유\nCanva - 프로젝트 소개 자료 제시'},
+      H:{c:'기후변화 사례 제시, 탐구 질문 생성', t:'Mentimeter - 실시간 의견 수집 및 흥미 유발\n구글 설문지 - 사전 인식 조사\nYouTube - 기후변화 사례 영상 제시'},
+      E1:{c:'데이터 수집·분석, AI 활용, 융합 프로젝트 수행', t:'구글 스프레드시트 - 데이터 정리 및 분석\nCODAP - 데이터 시각화\nOrange3 - AI 데이터 분석\nChatGPT·Gemini - 탐구 아이디어 생성 및 자료 탐색\n마이크로비트 - 센서 기반 탐구 실험'},
+      R:{c:'결과 공유, 피드백, 수정·보완', t:'구글 슬라이드 - 결과 발표 및 공유\nPadlet - 상호 피드백\nGoogle Docs - 공동 수정·보완\nCanva - 결과물 개선'},
+      E2:{c:'자기성찰, 동료평가, 실천 점검', t:'구글 설문지 - 자기·동료평가\n심스페이스 - 학습 성찰\n패들렛 - 소감 및 실천 다짐 작성'},
+      T:{c:'역할 기반 협력, 학생 선택 활동', t:'NotebookLM - 자료 분석 및 요약\nGemini Canvas - 프로젝트 설계 지원\nCanva AI - 디자인 제작\n브루(Vrew) - 영상 제작'},
+      O:{c:'탐구 → 분석 → 해결 → 실천 → 공유', t:'구글 클래스룸 - 학습 관리\n구글 드라이브 - 포트폴리오 관리\nGoogle Sites - 프로젝트 결과 공유\nCanva - 최종 발표 자료 제작'},
+    },
+    rubric:{
+      know:{h:'온실효과, 지구온난화, 기후변화의 원인과 결과를 정확하고 깊게 이해하여 설득하는 글을 작성하였다.', m:'온실효과, 지구온난화, 기후변화의 원인과 결과를 대부분 이해하여 설득하는 글을 작성하였다.', l:'온실효과, 지구온난화, 기후변화의 원인과 결과를 일부만 이해하거나 설득하는 글에 충분히 표현하지 못하였다.'},
+      skill:{h:'디지털 탐구 도구를 이용하여 기후변화를 과학적으로 탐구하여 데이터를 시각화하였으며, 탐구 결과를 기반으로 기후변화 예측 프로그램을 제작하였다. 탐구 결과를 바탕으로 모둠원과 적극적으로 협력하여 기후변화 발명품을 제작하였다.', m:'디지털 탐구 도구를 이용하여 기후변화를 과학적으로 탐구하여 데이터를 분석하였으며, 탐구 결과를 기반으로 기후변화 예측 프로그램을 제작하였다. 탐구 결과를 일부 반영하여 기후변화 발명품을 제작하였다.', l:'디지털 탐구 도구를 이용하여 기후변화를 과학적으로 탐구하였다. 탐구 결과를 일부 반영하여 기후변화 발명품을 제작하였다.'},
+      value:{h:'생성형AI 이미지, 로고송, 슬로건 등을 통해 기후변화에 관심을 갖고 기후변화를 늦추기 위한 방안을 적극적으로 실천하였다. 모둠 활동에 주도적으로 참여하였으며, 협력적으로 소통하였다.', m:'생성형AI 이미지, 로고송, 슬로건 등을 통해 기후변화에 관심을 갖고 기후변화를 늦추기 위한 방안을 실천하였다. 모둠 활동에서 자신의 역할에 충실하였으며, 협력적으로 소통하려고 노력하였다.', l:'생성형AI 이미지, 로고송, 슬로건 등을 통해 기후변화에 호기심을 갖는다. 모둠 활동에서 자신의 역할을 충실하게 수행하지 못하였으며, 소통에 어려움을 겪었다.'},
+    },
+  });
+  show(1);
+}
+
+/* ---------------- 설계 인사이트 도출 ---------------- */
+function extractTools(d){
+  const raw = [
+    ...d.lessons.map(l=>l.tool),
+    ...WHERETO.map(w=>d.whereto[w.k].t)
+  ].join('\n');
+  const set = new Set();
+  raw.split(/\n/).forEach(line=>{
+    line.split(/[,·]/).forEach(part=>{
+      const name = part.split(/\s[-–]\s/)[0].trim();
+      if(name.length>1) set.add(name);
+    });
+  });
+  return [...set];
+}
+
+function genInsights(){
+  const d = collect();
+  const filled = s => String(s??'').trim().length>0;
+
+  /* 단계별 완성도 */
+  const stepFields = {
+    1: [d.unitName,d.grade,d.totalHours,d.topic,d.bigIdea,d.standards,d.competency,d.method,
+        d.dimKnow,d.dimSkill,d.dimValue,d.qFact,d.qConcept,d.qDebate, d.lessons.length?'y':''],
+    2: [d.procEval.length?'y':'', d.evidence.length?'y':'', d.graspsTitle,
+        ...GRASPS.map(g=>d.grasps[g.k])],
+    3: WHERETO.flatMap(w=>[d.whereto[w.k].c, d.whereto[w.k].t]),
+    4: RUBRIC_ROWS.flatMap(r=>[d.rubric[r.k].h, d.rubric[r.k].m, d.rubric[r.k].l]),
+  };
+  const comp = {};
+  let totF=0, totC=0;
+  Object.entries(stepFields).forEach(([n,arr])=>{
+    const c = arr.filter(filled).length;
+    comp[n] = Math.round(c/arr.length*100);
+    totF += arr.length; totC += c;
+  });
+  const total = Math.round(totC/totF*100);
+
+  /* 통계 */
+  const tools = extractTools(d);
+  const evalMethods = new Set();
+  d.procEval.forEach(p=>p.method.split(/[,、\n]/).forEach(m=>{ if(m.trim()) evalMethods.add(m.trim()); }));
+  const stats = {
+    total, comp,
+    lessonCnt: d.lessons.length,
+    toolCnt: tools.length,
+    evidenceCnt: d.evidence.length,
+    evalCnt: evalMethods.size,
+  };
+
+  /* 강점 */
+  const strengths = [];
+  if(filled(d.qFact)&&filled(d.qConcept)&&filled(d.qDebate))
+    strengths.push('사실적·개념적·논쟁적 탐구 질문이 모두 설계되어, 사실 확인에서 개념 이해, 가치 판단까지 이어지는 깊이 있는 탐구가 가능합니다.');
+  const dimAll = filled(d.dimKnow)&&filled(d.dimSkill)&&filled(d.dimValue);
+  const rubAll = RUBRIC_ROWS.every(r=>filled(d.rubric[r.k].h)&&filled(d.rubric[r.k].m)&&filled(d.rubric[r.k].l));
+  if(dimAll&&rubAll)
+    strengths.push('3차원 범주(지식·이해/과정·기능/가치·태도)가 채점기준표의 평가 준거로 그대로 이어져, 목표-평가의 일관성이 잘 유지되고 있습니다.');
+  if(filled(d.graspsTitle)&&GRASPS.every(g=>filled(d.grasps[g.k])))
+    strengths.push('GRASPS 여섯 요소가 모두 갖춰져, 학생이 실제적인 역할과 청중 앞에서 이해를 증명하는 참평가(authentic assessment) 과제로 설계되었습니다.');
+  if(WHERETO.every(w=>filled(d.whereto[w.k].c)&&filled(d.whereto[w.k].t)))
+    strengths.push('WHERETO 일곱 요소가 내용과 도구까지 모두 계획되어, 안내-흥미-탐구-수정-평가-차별화-조직의 학습 경험이 빈틈없이 이어집니다.');
+  if(stats.toolCnt>=5)
+    strengths.push(`총 ${stats.toolCnt}종의 AI·디지털 도구가 활동 목적(수집·분석·시각화·창작·공유)에 맞게 배치되어 디지털 기반 탐구가 풍부합니다.`);
+  if(stats.evidenceCnt>=4)
+    strengths.push(`수행과제와 다른 증거가 ${stats.evidenceCnt}쌍으로 짝지어져, 하나의 목표를 여러 각도에서 확인하는 다각적 평가가 이루어집니다.`);
+  if(stats.evalCnt>=3)
+    strengths.push(`${[...evalMethods].slice(0,4).join(', ')} 등 ${stats.evalCnt}가지 평가 방법을 활용해 결과만이 아닌 과정을 살피는 과정중심평가가 실현됩니다.`);
+
+  /* 보완 제안 */
+  const suggestions = [];
+  const missQ = [['사실적',d.qFact],['개념적',d.qConcept],['논쟁적',d.qDebate]].filter(([,v])=>!filled(v)).map(([n])=>n);
+  if(missQ.length) suggestions.push(`탐구 질문 중 ${missQ.join('·')} 질문이 비어 있어요. 세 유형이 갖춰지면 탐구의 층위가 완성됩니다.`);
+  if(!filled(d.bigIdea)) suggestions.push('핵심 아이디어가 비어 있어요. 학생이 단원을 넘어 삶으로 가져갈 한 문장의 이해를 적어 보세요.');
+  const missG = GRASPS.filter(g=>!filled(d.grasps[g.k])).map(g=>g.k.replace('2',''));
+  if(missG.length) suggestions.push(`GRASPS의 ${missG.join(', ')} 요소를 보완하면 수행과제의 실제성이 높아집니다.`);
+  const missW = WHERETO.filter(w=>!filled(d.whereto[w.k].c)||!filled(d.whereto[w.k].t)).map(w=>w.k.replace(/\d/,''));
+  if(missW.length) suggestions.push(`WHERETO의 ${[...new Set(missW)].join(', ')} 요소에서 내용 또는 도구가 비어 있어요.`);
+  if(!rubAll) suggestions.push('채점기준표에 비어 있는 수준이 있어요. 수준 간 차이가 드러나게 "~하였다" 형태로 채워 보세요.');
+  if(!d.procEval.length) suggestions.push('과정중심평가 계획이 비어 있어요. 학습 과정에서 확인할 평가 내용과 방법을 추가해 보세요.');
+  if(!d.lessons.length) suggestions.push('차시별 수업 계획이 비어 있어요. 활동과 도구를 차시 단위로 계획해 보세요.');
+  if(!suggestions.length)
+    suggestions.push('설계가 빈틈없이 완성되었어요! 수업 후 학생 반응과 산출물을 기록해 두면 다음 설계에서 R(다시 생각하기)의 근거가 됩니다.');
+
+  return {stats, strengths, suggestions};
+}
+
+function insightDocHTML(){
+  const {stats, strengths, suggestions} = genInsights();
+  const esc2 = esc;
+  return `
+  <div class="pv-section">
+    <div class="pv-h">5. 설계 인사이트</div>
+    <table>
+      <tr><th colspan="5">설계 현황 요약</th></tr>
+      <tr>
+        <th style="width:20%">전체 완성도</th>
+        <th style="width:20%">차시 계획</th>
+        <th style="width:20%">AI·디지털 도구</th>
+        <th style="width:20%">수행과제·증거</th>
+        <th>평가 방법</th>
+      </tr>
+      <tr>
+        <td class="center"><b>${stats.total}%</b><br><span style="font-size:8.5pt;color:#64748B">1단계 ${stats.comp[1]}% · 2단계 ${stats.comp[2]}% · 3단계 ${stats.comp[3]}% · 루브릭 ${stats.comp[4]}%</span></td>
+        <td class="center">${stats.lessonCnt}개 항목</td>
+        <td class="center">${stats.toolCnt}종</td>
+        <td class="center">${stats.evidenceCnt}쌍</td>
+        <td class="center">${stats.evalCnt}가지</td>
+      </tr>
+    </table>
+    <table>
+      <tr><th style="width:14%">💪 강점</th><td>${strengths.length? strengths.map(s=>'• '+esc2(s)).join('<br>') : '-'}</td></tr>
+      <tr><th>🌱 보완 제안</th><td>${suggestions.map(s=>'• '+esc2(s)).join('<br>')}</td></tr>
+    </table>
+  </div>`;
+}
+
+/* ---------------- 미리보기 / 인쇄 ---------------- */
+function buildDoc(){
+  const d = collect();
+  const pw = s => `<span class="prewrap">${esc(s)||'-'}</span>`;
+  const lessonRows = d.lessons.length ? d.lessons.map(l=>`
+      <tr><td class="center" style="width:14%">${esc(l.no)||'-'}</td><td style="width:52%">${pw(l.act)}</td><td>${pw(l.tool)}</td></tr>`).join('')
+    : `<tr><td colspan="3" class="center">-</td></tr>`;
+  const procRows = d.procEval.length ? d.procEval.map(p=>`
+      <tr><td style="width:58%">${pw(p.content)}</td><td>${pw(p.method)}</td></tr>`).join('')
+    : `<tr><td colspan="2" class="center">-</td></tr>`;
+  const evRows = d.evidence.length ? d.evidence.map(e=>`
+      <tr><td style="width:50%">${pw(e.task)}</td><td>${pw(e.other)}</td></tr>`).join('')
+    : `<tr><td colspan="2" class="center">-</td></tr>`;
+
+  return `
+  <div class="pv-title">백워드 수업 설계안</div>
+  <div class="pv-sub">${esc(d.unitName)||'단원명 미입력'} · ${esc(d.grade)||''} ${esc(d.totalHours)?'· '+esc(d.totalHours):''}${(d.schoolName||d.teacherName)?'<br>'+esc(d.schoolName)+(d.schoolName&&d.teacherName?' · ':'')+esc(d.teacherName)+(d.teacherName?' 선생님':''):''}</div>
+
+  <div class="pv-section">
+    <div class="pv-h">1. 바라는 결과 확인하기 (수업 목표 설정)</div>
+    <table>
+      <tr><th style="width:18%">학교명</th><td style="width:32%">${pw(d.schoolName)}</td><th style="width:18%">작성자</th><td>${pw(d.teacherName)}</td></tr>
+      <tr><th>단원명</th><td colspan="3">${pw(d.unitName)}</td></tr>
+      <tr><th>학년</th><td style="width:32%">${pw(d.grade)}</td><th style="width:18%">총 차시</th><td>${pw(d.totalHours)}</td></tr>
+      <tr><th>학습 주제</th><td colspan="3">${pw(d.topic)}</td></tr>
+      <tr><th>핵심 아이디어</th><td colspan="3">${pw(d.bigIdea)}</td></tr>
+      <tr><th>성취기준</th><td colspan="3">${pw(d.standards)}</td></tr>
+      <tr><th>핵심 역량</th><td colspan="3">${pw(d.competency)}</td></tr>
+      <tr><th>교수·학습 방법</th><td colspan="3">${pw(d.method)}</td></tr>
+    </table>
+    <table>
+      <tr><th colspan="3">3차원 범주</th></tr>
+      <tr><th style="width:33%">지식·이해</th><th style="width:33%">과정·기능</th><th>가치·태도</th></tr>
+      <tr><td>${pw(d.dimKnow)}</td><td>${pw(d.dimSkill)}</td><td>${pw(d.dimValue)}</td></tr>
+    </table>
+    <table>
+      <tr><th colspan="3">탐구 질문</th></tr>
+      <tr><th style="width:33%">사실적 질문</th><th style="width:33%">개념적 질문</th><th>논쟁적 질문</th></tr>
+      <tr><td>${pw(d.qFact)}</td><td>${pw(d.qConcept)}</td><td>${pw(d.qDebate)}</td></tr>
+    </table>
+    <table>
+      <tr><th colspan="3">차시별 수업 계획</th></tr>
+      <tr><th style="width:14%">차시</th><th style="width:52%">활동</th><th>AI·디지털 도구</th></tr>
+      ${lessonRows}
+    </table>
+  </div>
+
+  <div class="pv-section">
+    <div class="pv-h">2. 수용 가능한 증거 결정하기 (평가 설계)</div>
+    <table>
+      <tr><th colspan="2">과정중심평가</th></tr>
+      <tr><th style="width:58%">평가 내용</th><th>평가 방법</th></tr>
+      ${procRows}
+    </table>
+    <table>
+      <tr><th style="width:50%">수행과제 (Performance Task)</th><th>다른 증거 (Other Evidence)</th></tr>
+      ${evRows}
+    </table>
+    <table>
+      <tr><th colspan="2">GRASPS 과제 설계 — 학생의 이해를 가장 잘 보여줄 수 있는 수행과제는 무엇인가?</th></tr>
+      <tr><th style="width:26%">수행과제명</th><td>${pw(d.graspsTitle)}</td></tr>
+      ${GRASPS.map(g=>`<tr><th>${g.k.replace('2','')} (${g.name})<br><span style="font-weight:400;font-size:9pt">${g.mean}</span></th><td>${pw(d.grasps[g.k])}</td></tr>`).join('')}
+    </table>
+  </div>
+
+  <div class="pv-section">
+    <div class="pv-h">3. 학습 경험 계획하기 (수업 설계) — WHERETO</div>
+    <table>
+      <tr><th style="width:16%">요소</th><th style="width:22%">의미</th><th style="width:30%">내용</th><th>AI·디지털 도구</th></tr>
+      ${WHERETO.map(w=>`<tr>
+        <th>${w.k.replace(/\d/,'')}<br><span style="font-weight:400;font-size:8.5pt">(${w.name})</span></th>
+        <td>${esc(w.mean)}</td>
+        <td>${pw(d.whereto[w.k].c)}</td>
+        <td>${pw(d.whereto[w.k].t)}</td>
+      </tr>`).join('')}
+    </table>
+  </div>
+
+  <div class="pv-section">
+    <div class="pv-h">4. 채점기준표 (분석적 루브릭)</div>
+    <table>
+      <tr><th style="width:12%">구분</th><th style="width:30%">잘함</th><th style="width:29%">보통</th><th>노력 요함</th></tr>
+      ${RUBRIC_ROWS.map(r=>`<tr><th>${r.name}</th><td>${pw(d.rubric[r.k].h)}</td><td>${pw(d.rubric[r.k].m)}</td><td>${pw(d.rubric[r.k].l)}</td></tr>`).join('')}
+    </table>
+  </div>
+
+  ${insightDocHTML()}`;
+}
+
+function renderInsightChips(){
+  const {stats} = genInsights();
+  const chip = (label, value, sub='') => `
+    <div class="lift bg-white rounded-2xl shadow-sm p-4 text-center">
+      <div class="text-2xl font-extrabold text-mint-600">${value}</div>
+      <div class="text-xs font-bold text-slate-500 mt-0.5">${label}</div>
+      ${sub?`<div class="text-[10px] text-slate-400 mt-0.5">${sub}</div>`:''}
+    </div>`;
+  document.getElementById('insightChips').innerHTML =
+    chip('전체 완성도', stats.total+'%', `목표 ${stats.comp[1]}% · 평가 ${stats.comp[2]}% · 수업 ${stats.comp[3]}% · 루브릭 ${stats.comp[4]}%`) +
+    chip('AI·디지털 도구', stats.toolCnt+'종') +
+    chip('수행과제·증거', stats.evidenceCnt+'쌍') +
+    chip('평가 방법', stats.evalCnt+'가지');
+}
+
+function renderPreview(){
+  renderInsightChips();
+  document.getElementById('previewBox').innerHTML = buildDoc();
+}
+
+/* ---------------- 인쇄 / 문서 저장 ---------------- */
+/* 인쇄 전용 독립 문서: 앱 화면과 분리되어 어떤 브라우저에서도 동일하게 출력됨 */
+const DOC_CSS = `
+@page { size:A4 portrait; margin:14mm 12mm; }
+* { box-sizing:border-box; }
+html, body { margin:0; padding:0; }
+body { font-family:'Pretendard Variable', Pretendard, 'Malgun Gothic', 'Noto Sans KR', sans-serif; color:#1E293B; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+table { width:100%; border-collapse:collapse; font-size:10.5pt; margin-bottom:14px; }
+th, td { border:1px solid #94A3B8; padding:6px 9px; vertical-align:top; line-height:1.55; }
+th { background:#D1FAE5; font-weight:700; text-align:center; }
+.pv-h { font-size:13pt; font-weight:800; margin:18px 0 8px; padding-left:10px; border-left:5px solid #10B981; }
+.pv-title { text-align:center; font-size:19pt; font-weight:800; margin:6px 0 2px; }
+.pv-sub { text-align:center; font-size:10.5pt; color:#475569; margin-bottom:14px; }
+td.center { text-align:center; }
+.prewrap { white-space:pre-wrap; }
+.pv-section { break-inside:avoid-page; }
+tr { break-inside:avoid; }`;
+
+function standaloneDoc(){
+  const title = (collect().unitName || '백워드 수업 설계안');
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>${esc(title)} - 백워드 설계안</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>${DOC_CSS}</style>
+</head>
+<body>${buildDoc()}</body>
+</html>`;
+}
+
+function printDoc(){
+  const html = standaloneDoc();
+  // 기존 인쇄용 iframe이 남아 있으면 제거
+  const old = document.getElementById('printFrame');
+  if(old) old.remove();
+
+  const iframe = document.createElement('iframe');
+  iframe.id = 'printFrame';
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+  document.body.appendChild(iframe);
+
+  let printed = false;
+  const doPrint = () => {
+    if(printed) return; printed = true;
+    try{
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      // 인쇄 창이 닫힌 뒤 정리 (바로 제거하면 일부 브라우저에서 인쇄 취소됨)
+      setTimeout(()=>iframe.remove(), 60000);
+    }catch(e){
+      iframe.remove();
+      printBlocked();
+    }
+  };
+  iframe.onload = () => setTimeout(doPrint, 150); // 폰트/렌더링 여유
+  iframe.srcdoc = html;
+  // srcdoc 로드가 막힌 환경 대비 안전장치
+  setTimeout(()=>{ if(!printed){ try{ doPrint(); }catch(e){ printBlocked(); } } }, 1500);
+}
+
+function printBlocked(){
+  alert('이 환경에서는 인쇄 창을 열 수 없어요.\n"HTML 문서로 저장" 버튼으로 파일을 저장한 뒤,\n브라우저에서 열어 Ctrl+P → "PDF로 저장"을 선택해 주세요.');
+  downloadDoc();
+}
+
+function downloadDoc(){
+  const d = collect();
+  const name = (d.unitName || '백워드설계안').replace(/[\\/:*?"<>|]/g,'_');
+  const blob = new Blob([standaloneDoc()], {type:'text/html;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${name}_백워드설계안.html`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ---------------- 단계 이동 ---------------- */
+function show(n){
+  current = n;
+  document.querySelectorAll('.step-page').forEach(p => p.classList.toggle('active', +p.dataset.step===n));
+  renderStepper();
+  document.getElementById('prevBtn').disabled = (n===1);
+  const next = document.getElementById('nextBtn');
+  next.style.visibility = (n===5)?'hidden':'visible';
+  document.getElementById('stepLabel').textContent = `STEP ${n} / 5 · ${STEPS[n-1].t}`;
+  if(n===5) renderPreview();
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function go(dir){ const n = Math.min(5, Math.max(1, current+dir)); show(n); }
+
+/* ---------------- 시작 ---------------- */
+renderGrasps();
+renderWhereto();
+renderRubric();
+show(1);
+</script>
+</body>
+</html>
